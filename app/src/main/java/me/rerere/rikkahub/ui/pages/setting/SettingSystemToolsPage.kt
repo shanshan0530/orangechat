@@ -421,8 +421,10 @@ fun SettingSystemToolsPage(vm: SettingVM = koinViewModel()) {
                     supportingContent = { Text("开启后立即同步一次，之后每15分钟自动同步") },
                     trailingContent = {
                         Switch(
+                            enabled = systemToolsSetting.deviceGrant.isNotEmpty() || systemToolsSetting.supabaseEnabled,
                             checked = systemToolsSetting.supabaseEnabled,
                             onCheckedChange = { enabled ->
+                                if (!enabled) me.rerere.rikkahub.data.service.GatewayDelivery.cancelDevice(systemToolsSetting.deviceGrant, false)
                                 val newSetting = systemToolsSetting.copy(supabaseEnabled = enabled)
                                 updateSystemToolsSetting(newSetting)
                                 if (enabled) me.rerere.rikkahub.data.service.SupabaseSyncService.triggerNow(context)
@@ -441,12 +443,12 @@ fun SettingSystemToolsPage(vm: SettingVM = koinViewModel()) {
                         Switch(
                             checked = systemToolsSetting.deviceEventTrackingEnabled,
                             onCheckedChange = { enabled ->
+                                if (!enabled) me.rerere.rikkahub.data.service.GatewayDelivery.cancelDevice(systemToolsSetting.deviceGrant, true)
                                 val newSetting = systemToolsSetting.copy(deviceEventTrackingEnabled = enabled)
                                 updateSystemToolsSetting(newSetting)
                                 if (enabled) {
                                     if (newSetting.supabaseEnabled &&
-                                        newSetting.supabaseUrl.isNotBlank() &&
-                                        newSetting.supabaseApiKey.isNotBlank()
+                                        newSetting.deviceGrant.isNotBlank()
                                     ) {
                                         try {
                                             context.startForegroundService(
@@ -501,48 +503,17 @@ fun SettingSystemToolsPage(vm: SettingVM = koinViewModel()) {
                     }
                 )
                 item(
-                    headlineContent = { Text("Supabase URL") },
+                    headlineContent = { Text("设备上报配对") },
+                    trailingContent = {
+                        androidx.compose.material3.TextButton(
+                            enabled = systemToolsSetting.supabaseEnabled && systemToolsSetting.deviceGrant.isNotEmpty(),
+                            onClick = { me.rerere.rikkahub.data.service.SupabaseSyncService.triggerNow(context) }
+                        ) { Text("立即同步") }
+                    },
                     supportingContent = {
-                        TextField(
-                            value = systemToolsSetting.supabaseUrl,
-                            onValueChange = { url -> updateSystemToolsSetting(systemToolsSetting.copy(supabaseUrl = url)) },
-                            placeholder = { Text("https://xxxx.supabase.co") },
-                            modifier = Modifier.fillMaxSize(), singleLine = true,
-                            shape = MaterialTheme.shapes.small,
-                            colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent)
-                        )
-                    }
-                )
-                item(
-                    headlineContent = { Text("Supabase API Key") },
-                    supportingContent = {
-                        TextField(
-                            value = systemToolsSetting.supabaseApiKey,
-                            onValueChange = { key -> updateSystemToolsSetting(systemToolsSetting.copy(supabaseApiKey = key)) },
-                            placeholder = { Text("eyJhbGciOiJIUzI1NiIs...") },
-                            modifier = Modifier.fillMaxSize(), singleLine = true,
-                            shape = MaterialTheme.shapes.small,
-                            colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent)
-                        )
-                    }
-                )
-                item(
-                    headlineContent = { Text("设备数据表名") },
-                    supportingContent = {
-                        TextField(
-                            value = systemToolsSetting.supabaseTableName,
-                            onValueChange = { name -> updateSystemToolsSetting(systemToolsSetting.copy(supabaseTableName = name)) },
-                            placeholder = { Text("device_data") },
-                            modifier = Modifier.fillMaxSize(), singleLine = true,
-                            shape = MaterialTheme.shapes.small,
-                            colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent)
-                        )
-                    }
-                )
-                item(
-                    headlineContent = { Text("说明") },
-                    supportingContent = {
-                        Text("需要先在 Supabase SQL Editor 中创建设备数据表。\n\n设备数据表：\ntimestamp (text), foreground_app (text), location_latitude (float), location_longitude (float), location_address (text), location_city (text), location_district (text), location_street (text), app_usage (text/jsonb), notifications (text/jsonb), device_event (text), health_data (jsonb)")
+                        me.rerere.rikkahub.ui.components.gateway.GatewayPairing("device", systemToolsSetting.deviceGrant) { id ->
+                            updateSystemToolsSetting(systemToolsSetting.copy(deviceGrant = id, supabaseUrl = "", supabaseApiKey = ""))
+                        }
                     }
                 )
             }

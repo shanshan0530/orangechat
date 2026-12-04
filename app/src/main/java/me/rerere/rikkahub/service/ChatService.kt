@@ -6,6 +6,8 @@
 
 package me.rerere.rikkahub.service
 
+import kotlinx.datetime.toInstant
+import kotlinx.datetime.TimeZone
 import android.app.Application
 import android.app.PendingIntent
 import android.content.Context
@@ -418,7 +420,7 @@ class ChatService(
 
                 // 读取最新状态 -> 追加用户消息 -> 落库，整体加锁。
                 // 防止跟同一时刻可能在跑的标题生成/建议生成/语音通话挂断反馈互相覆盖对方刚写入的消息。
-                val (assistant, processedContent) = session.saveMutex.withLock {
+                val (assistant, sentMessage) = session.saveMutex.withLock {
                     val latestConversation = session.state.value
                     val assistant = settings.getAssistantById(latestConversation.assistantId)
                         ?: settings.getCurrentAssistant()
@@ -431,8 +433,10 @@ class ChatService(
                         ).toMessageNode(),
                     )
                     saveConversation(conversationId, newConversation)
-                    assistant to processedContent
+                    assistant to newConversation.currentMessages.last()
                 }
+
+                val processedContent = sentMessage.parts
 
                 // 触发 message_sent 事件钩子
                 // 关键: 这里用 appScope.launch 提交独立协程, 而不是直接 await callEvent。
@@ -456,7 +460,7 @@ class ChatService(
                     )
                     appScope.launch {
                         try {
-                            pluginLoader.callEvent("message_sent", eventData)
+                            pluginLoader.callEvent("message_sent", eventData, skipLegacyMemory = settings.externalMemories.any { it.id in assistant.externalMemoryIds && !it.selfHosted })
                         } catch (e: Exception) {
                             Log.w(TAG, "Failed to trigger message_sent event", e)
                         }
@@ -483,6 +487,8 @@ class ChatService(
                                         assistantId = assistant.id.toString(),
                                         conversationId = conversationId.toString(),
                                         role = "user",
+                                        clientId = sentMessage.id.toString(),
+                                        occurredAt = sentMessage.createdAt.toInstant(TimeZone.currentSystemDefault()).toString(),
                                         content = messageText,
                                     )
                                 }.onFailure {
@@ -887,11 +893,11 @@ addAll(localTools.getTools(assistant.localTools, me.rerere.rikkahub.data.ai.tool
                     // System tools (location, notifications, calendar, alarm, camera)
                     val systemToolsOptions = settings.systemToolsSetting.getEnabledOptions().toMutableSet()
                     // 如果存在启用的外置记忆库，始终启用 supabase_query 工具
-                    if (settings.externalMemories.any { it.enabled }) {
+                    if (settings.externalMemories.any { it.enabled && it.id in assistant.externalMemoryIds && (it.selfHosted || it.gatewayGrant.isNotEmpty()) }) {
                         systemToolsOptions.add(me.rerere.rikkahub.data.ai.tools.SystemToolOption.SupabaseQuery)
                     }
                     if (systemToolsOptions.isNotEmpty()) {
-                        val systemTools = SystemTools(context, settings)
+                        val systemTools = SystemTools(context, settings, assistant.id.toString(), conversationId.toString(), assistant.externalMemoryIds.map { it.toString() }.toSet())
                         addAll(systemTools.getTools(systemToolsOptions, conversation.currentMessages, filesManager))
                     }
                     addAll(createWorkspaceToolsIfReady(assistant.workspaceId?.toString(), conversation.workspaceCwd))
@@ -1033,14 +1039,14 @@ addAll(localTools.getTools(assistant.localTools, me.rerere.rikkahub.data.ai.tool
                     mapOf(
                         "assistant_id" to JsonPrimitive(assistant.id.toString()),
                         "conversation_id" to JsonPrimitive(conversationId.toString()),
-                        "message" to JsonPrimitive(lastAssistantMessage?.toText() ?: ""),
+                        "message" to JsonPrimitive(lastAssistantMessage?.parts?.filterIsInstance<UIMessagePart.Text>()?.joinToString("\n") { it.text }.orEmpty()),
                         "role" to JsonPrimitive("assistant"),
                         "timestamp" to JsonPrimitive(System.currentTimeMillis())
                     )
                 )
                 appScope.launch {
                     try {
-                        pluginLoader.callEvent("message_received", eventData)
+                        pluginLoader.callEvent("message_received", eventData, skipLegacyMemory = settings.externalMemories.any { it.id in assistant.externalMemoryIds && !it.selfHosted })
                     } catch (e: Exception) {
                         Log.w(TAG, "Failed to trigger message_received event", e)
                     }
@@ -1063,8 +1069,8 @@ addAll(localTools.getTools(assistant.localTools, me.rerere.rikkahub.data.ai.tool
                 }
                 if (externalMemoryConfigs.isNotEmpty()) {
                     val lastAssistantMessage = finalConversation.currentMessages.lastOrNull { it.role == MessageRole.ASSISTANT }
-                    val messageText = lastAssistantMessage?.toText() ?: ""
-                    if (messageText.isNotBlank()) {
+                    val messageText = lastAssistantMessage?.parts?.filterIsInstance<UIMessagePart.Text>()?.joinToString("\n") { it.text }.orEmpty()
+                    if (lastAssistantMessage != null && messageText.isNotBlank()) {
                         kotlinx.coroutines.coroutineScope {
                             externalMemoryConfigs.forEach { config ->
                                 launch {
@@ -1074,6 +1080,8 @@ addAll(localTools.getTools(assistant.localTools, me.rerere.rikkahub.data.ai.tool
                                             assistantId = assistant.id.toString(),
                                             conversationId = conversationId.toString(),
                                             role = "assistant",
+                                            clientId = lastAssistantMessage.id.toString(),
+                                            occurredAt = lastAssistantMessage.createdAt.toInstant(TimeZone.currentSystemDefault()).toString(),
                                             content = messageText,
                                         )
                                     }.onFailure {

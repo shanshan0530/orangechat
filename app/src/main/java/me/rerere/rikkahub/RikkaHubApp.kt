@@ -191,6 +191,11 @@ class RikkaHubApp : Application() {
     }
 
     private fun rescheduleSupabaseSyncIfEnabled() {
+        get<AppScope>().launch(Dispatchers.IO) {
+            val settings = get<SettingsStore>().settingsFlowRaw.first()
+            val grants = settings.externalMemories.map { it.gatewayGrant } + settings.systemToolsSetting.deviceGrant
+            grants.filter(String::isNotEmpty).distinct().forEach(me.rerere.rikkahub.data.service.GatewayDelivery::resume)
+        }
         SupabaseSyncService.rescheduleIfEnabled(this)
     }
 

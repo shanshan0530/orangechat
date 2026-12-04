@@ -131,17 +131,7 @@ fun ExternalMemoriesPage(vm: ExternalMemoriesVM = koinViewModel()) {
             memory = null,
             onDismiss = { showAddDialog = false },
             onConfirm = { memory ->
-                vm.addExternalMemory(
-                    name = memory.name,
-                    supabaseUrl = memory.supabaseUrl,
-                    supabaseKey = memory.supabaseKey,
-                    tableName = memory.tableName,
-                    summariesTableName = memory.summariesTableName,
-                    autoSaveMessages = memory.autoSaveMessages,
-                    autoSaveDiarySummary = memory.autoSaveDiarySummary,
-                    recallCount = memory.recallCount,
-                    embeddingModelId = memory.embeddingModelId,
-                )
+                vm.addExternalMemory(memory)
                 showAddDialog = false
             }
         )
@@ -206,7 +196,7 @@ private fun ExternalMemoryItem(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = memory.supabaseUrl,
+                    text = if (memory.gatewayGrant.isNotEmpty()) "已配对网关" else if (memory.selfHosted) memory.supabaseUrl else "等待确认旧库归属",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -279,6 +269,8 @@ private fun ExternalMemoryEditDialog(
     onDismiss: () -> Unit,
     onConfirm: (ExternalMemory) -> Unit,
 ) {
+    var grant by rememberSaveable { mutableStateOf(memory?.gatewayGrant.orEmpty()) }
+    var selfHosted by rememberSaveable { mutableStateOf(memory?.selfHosted ?: false) }
     var name by rememberSaveable { mutableStateOf(memory?.name ?: "") }
     var supabaseUrl by rememberSaveable { mutableStateOf(memory?.supabaseUrl ?: "") }
     var supabaseKey by rememberSaveable { mutableStateOf(memory?.supabaseKey ?: "") }
@@ -308,6 +300,16 @@ private fun ExternalMemoryEditDialog(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("使用独立自建库")
+                        Switch(checked = selfHosted, enabled = grant.isEmpty(), onCheckedChange = { selfHosted = it })
+                    }
+                }
+                if (!selfHosted) item {
+                    me.rerere.rikkahub.ui.components.gateway.GatewayPairing("orange", grant) { grant = it }
+                }
+                if (selfHosted) {
                 item {
                     OutlinedTextField(
                         value = supabaseUrl,
@@ -343,6 +345,7 @@ private fun ExternalMemoryEditDialog(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                }
                 }
                 item {
                     Row(
@@ -405,8 +408,10 @@ private fun ExternalMemoryEditDialog(
                     onConfirm(
                         ExternalMemory(
                             name = name,
-                            supabaseUrl = supabaseUrl,
-                            supabaseKey = supabaseKey,
+                            gatewayGrant = grant,
+                            selfHosted = selfHosted,
+                            supabaseUrl = if (selfHosted) supabaseUrl else "",
+                            supabaseKey = if (selfHosted) supabaseKey else "",
                             tableName = tableName.ifBlank { "chat_messages" },
                             summariesTableName = summariesTableName.ifBlank { "memory_summaries" },
                             autoSaveMessages = autoSaveMessages,
@@ -416,7 +421,7 @@ private fun ExternalMemoryEditDialog(
                         )
                     )
                 },
-                enabled = name.isNotBlank() && supabaseUrl.isNotBlank() && supabaseKey.isNotBlank()
+                enabled = name.isNotBlank() && (grant.isNotEmpty() || (selfHosted && supabaseUrl.isNotBlank() && supabaseKey.isNotBlank()))
             ) {
                 Text("保存")
             }

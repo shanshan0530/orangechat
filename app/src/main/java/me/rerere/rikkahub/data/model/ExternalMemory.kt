@@ -17,6 +17,8 @@ import kotlin.uuid.Uuid
 data class ExternalMemory(
     val id: Uuid = Uuid.random(),
     val name: String = "",
+    val gatewayGrant: String = "",
+    val selfHosted: Boolean = false,
     val supabaseUrl: String = "",
     val supabaseKey: String = "",
     val tableName: String = "chat_messages",

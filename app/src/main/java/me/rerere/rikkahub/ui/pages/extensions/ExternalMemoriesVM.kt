@@ -22,31 +22,7 @@ class ExternalMemoriesVM(
     val settings = settingsStore.settingsFlow
         .stateIn(viewModelScope, SharingStarted.Lazily, Settings.dummy())
 
-    fun addExternalMemory(
-        name: String,
-        supabaseUrl: String,
-        supabaseKey: String,
-        tableName: String,
-        summariesTableName: String,
-        autoSaveMessages: Boolean,
-        autoSaveDiarySummary: Boolean,
-        recallCount: Int,
-        embeddingModelId: Uuid?,
-    ) {
-        updateExternalMemories(
-            settings.value.externalMemories + ExternalMemory(
-                name = name,
-                supabaseUrl = supabaseUrl,
-                supabaseKey = supabaseKey,
-                tableName = tableName.ifBlank { "chat_messages" },
-                summariesTableName = summariesTableName.ifBlank { "memory_summaries" },
-                autoSaveMessages = autoSaveMessages,
-                autoSaveDiarySummary = autoSaveDiarySummary,
-                recallCount = recallCount,
-                embeddingModelId = embeddingModelId,
-            )
-        )
-    }
+    fun addExternalMemory(memory: ExternalMemory) = updateExternalMemories(settings.value.externalMemories + memory)
 
     fun updateExternalMemory(updated: ExternalMemory) {
         updateExternalMemories(

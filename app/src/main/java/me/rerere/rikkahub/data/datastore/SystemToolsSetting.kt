@@ -39,6 +39,7 @@ data class SystemToolsSetting(
     val proactiveMessagingMaxInterval: Int = 90,
 
     // Feature 13: Supabase data sync
+    val deviceGrant: String = "",
     val supabaseEnabled: Boolean = false,
     val supabaseUrl: String = "",
     val supabaseApiKey: String = "",

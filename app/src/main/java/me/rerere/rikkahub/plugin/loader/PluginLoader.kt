@@ -170,10 +170,10 @@ class PluginLoader(
      * 每次调用包一层 [HOOK_TIMEOUT_MS] 超时, 超时后记录警告并跳过, 继续处理
      * 同批次其它插件的 hook, 不让单个插件拖累整批。
      */
-    suspend fun callEvent(event: String, params: JsonElement) {
+    suspend fun callEvent(event: String, params: JsonElement, skipLegacyMemory: Boolean = false) {
         withContext(pluginDispatcher) {
             for (plugin in loadedPlugins.values) {
-                if (!plugin.info.isEnabled) continue
+                if (!plugin.info.isEnabled || (skipLegacyMemory && plugin.id == "supabase_memory")) continue
                 val matchingHooks = plugin.info.manifest.hooks.filter { it.event == event }
                 for (hook in matchingHooks) {
                     try {

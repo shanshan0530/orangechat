@@ -149,6 +149,7 @@ class GenerationHandler(
             // Skip generation if we have approved/denied tool calls to handle
             if (pendingTools.isEmpty()) {
                 generateInternal(
+                    conversationId = conversationId,
                     assistant = assistant,
                     settings = settings,
                     messages = messages,
@@ -364,6 +365,7 @@ class GenerationHandler(
         .flowOn(Dispatchers.IO)
  
     private suspend fun generateInternal(
+        conversationId: String?,
         assistant: Assistant,
         settings: Settings,
         messages: List<UIMessage>,
@@ -415,7 +417,7 @@ class GenerationHandler(
                                 async {
                                     withTimeoutOrNull(8.seconds) {
                                         runCatching {
-                                            val service = me.rerere.rikkahub.data.service.ExternalMemoryService(config)
+                                            val service = me.rerere.rikkahub.data.service.ExternalMemoryService(config, conversationId)
                                             val recalled = mutableListOf<String>()
 
                             // 如果配置了向量模型且开启了日记摘要，使用向量召回日记摘要
@@ -436,6 +438,7 @@ class GenerationHandler(
                                                         if (queryEmbedding != null) {
                                                             val recalledSummaries = service.vectorRecallSummaries(
                                                                 queryEmbedding = queryEmbedding,
+                                                                modelRef = embeddingModel.modelId,
                                                                 assistantId = assistant.id.toString(),
                                                                 count = config.recallCount,
                                                             ).getOrDefault(emptyList())

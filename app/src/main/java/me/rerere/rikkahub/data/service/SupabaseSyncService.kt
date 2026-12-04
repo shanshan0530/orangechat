@@ -132,15 +132,11 @@ class SupabaseSyncService : Service() {
                         }
                         val settings = settingsStore.settingsFlowRaw.first()
                         val supabaseSetting = settings.systemToolsSetting
-                        if (supabaseSetting.supabaseEnabled && supabaseSetting.supabaseUrl.isNotBlank() && supabaseSetting.supabaseApiKey.isNotBlank()) {
-                            val service = SupabaseService(
-                                supabaseUrl = supabaseSetting.supabaseUrl,
-                                supabaseApiKey = supabaseSetting.supabaseApiKey,
-                                tableName = supabaseSetting.supabaseTableName
-                            )
+                        if (supabaseSetting.supabaseEnabled && supabaseSetting.deviceGrant.isNotBlank()) {
+                            val service = SupabaseService(supabaseSetting.deviceGrant)
                             val result = service.collectAndUpload(context)
                             if (result.isSuccess) {
-                                Log.d(TAG, "Direct sync completed successfully")
+                                Log.d(TAG, "Direct report queued")
                             } else {
                                 Log.e(TAG, "Direct sync failed", result.exceptionOrNull())
                             }
@@ -161,8 +157,7 @@ class SupabaseSyncService : Service() {
                     val settingsStore = GlobalContext.get().get<SettingsStore>()
                     val settings = settingsStore.settingsFlowRaw.first()
                     if (settings.systemToolsSetting.supabaseEnabled &&
-                        settings.systemToolsSetting.supabaseUrl.isNotBlank() &&
-                        settings.systemToolsSetting.supabaseApiKey.isNotBlank()
+                        settings.systemToolsSetting.deviceGrant.isNotBlank()
                     ) {
                         scheduleNext(context)
                         Log.d(TAG, "Rescheduled Supabase sync")
@@ -196,15 +191,11 @@ class SupabaseSyncService : Service() {
                 val settings = settingsStore.settingsFlowRaw.first()
                 val supabaseSetting = settings.systemToolsSetting
 
-                val service = SupabaseService(
-                    supabaseUrl = supabaseSetting.supabaseUrl,
-                    supabaseApiKey = supabaseSetting.supabaseApiKey,
-                    tableName = supabaseSetting.supabaseTableName
-                )
+                val service = SupabaseService(supabaseSetting.deviceGrant)
 
                 val result = service.collectAndUpload(this@SupabaseSyncService)
                 if (result.isSuccess) {
-                    Log.d(TAG, "Supabase sync completed successfully")
+                    Log.d(TAG, "Supabase report queued")
                 } else {
                     Log.e(TAG, "Supabase sync failed", result.exceptionOrNull())
                 }
@@ -261,14 +252,9 @@ class SupabaseSyncReceiver : BroadcastReceiver() {
                             val s = settings.systemToolsSetting
                             if (s.deviceEventTrackingEnabled &&
                                 s.supabaseEnabled &&
-                                s.supabaseUrl.isNotBlank() &&
-                                s.supabaseApiKey.isNotBlank()
+                                s.deviceGrant.isNotBlank()
                             ) {
-                                val service = SupabaseService(
-                                    supabaseUrl = s.supabaseUrl,
-                                    supabaseApiKey = s.supabaseApiKey,
-                                    tableName = s.supabaseTableName
-                                )
+                                val service = SupabaseService(s.deviceGrant)
                                 val result = service.insertDeviceEvent("boot")
                                 if (result.isSuccess) {
                                     Log.d("SupabaseSyncService", "Boot: pushed boot event")

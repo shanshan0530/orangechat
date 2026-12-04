@@ -396,7 +396,7 @@ private fun ExternalMemoryPickerDialog(
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
                                 Text(
-                                    text = memory.supabaseUrl,
+                                    text = if (memory.gatewayGrant.isNotEmpty()) "已配对网关" else if (memory.selfHosted) memory.supabaseUrl else "等待确认旧库归属",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,

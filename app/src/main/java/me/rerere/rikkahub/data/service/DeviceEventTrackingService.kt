@@ -63,8 +63,7 @@ class DeviceEventTrackingService : Service() {
                     val s = settings.systemToolsSetting
                     if (s.deviceEventTrackingEnabled &&
                         s.supabaseEnabled &&
-                        s.supabaseUrl.isNotBlank() &&
-                        s.supabaseApiKey.isNotBlank()
+                        s.deviceGrant.isNotBlank()
                     ) {
                         val intent = Intent(context, DeviceEventTrackingService::class.java)
                         try {
@@ -74,14 +73,7 @@ class DeviceEventTrackingService : Service() {
                             Log.e(TAG, "startIfEnabled: startForegroundService failed", e)
                         }
                     } else {
-                        Log.d(
-                            TAG,
-                            "startIfEnabled: conditions not met " +
-                                "(deviceEventTrackingEnabled=${s.deviceEventTrackingEnabled}, " +
-                                "supabaseEnabled=${s.supabaseEnabled}, " +
-                                "urlBlank=${s.supabaseUrl.isBlank()}, " +
-                                "keyBlank=${s.supabaseApiKey.isBlank()}), skip"
-                        )
+                        Log.d(TAG, "设备采集关闭或尚未配对")
                     }
                 }
             } catch (e: Exception) {
@@ -168,23 +160,14 @@ class DeviceEventTrackingService : Service() {
                     Log.d(TAG, "handleScreenEvent: deviceEventTrackingEnabled=false, skip ($eventType)")
                     return@launch
                 }
-                if (!s.supabaseEnabled || s.supabaseUrl.isBlank() || s.supabaseApiKey.isBlank()) {
-                    Log.w(
-                        TAG,
-                        "handleScreenEvent: supabase config incomplete, skip " +
-                            "(supabaseEnabled=${s.supabaseEnabled}, urlBlank=${s.supabaseUrl.isBlank()}, " +
-                            "keyBlank=${s.supabaseApiKey.isBlank()}), eventType=$eventType"
-                    )
+                if (!s.supabaseEnabled || s.deviceGrant.isBlank()) {
+                    Log.d(TAG, "设备采集关闭或尚未配对")
                     return@launch
                 }
-                val service = SupabaseService(
-                    supabaseUrl = s.supabaseUrl,
-                    supabaseApiKey = s.supabaseApiKey,
-                    tableName = s.supabaseTableName
-                )
+                val service = SupabaseService(s.deviceGrant)
                 val result = service.insertDeviceEvent(eventType)
                 if (result.isSuccess) {
-                    Log.d(TAG, "handleScreenEvent: pushed event=$eventType")
+                    Log.d(TAG, "handleScreenEvent: queued event=$eventType")
                 } else {
                     Log.e(TAG, "handleScreenEvent: push failed, eventType=$eventType", result.exceptionOrNull())
                 }

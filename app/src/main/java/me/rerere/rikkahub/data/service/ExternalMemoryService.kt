@@ -23,8 +23,11 @@ import java.net.URLEncoder
  * 基于 ExternalMemory 配置操作 Supabase 数据库
  */
 class ExternalMemoryService(
-    private val config: ExternalMemory
+    private val config: ExternalMemory,
+    private val localConversation: String? = null,
 ) {
+    private val gateway get() = config.gatewayGrant.takeIf { it.isNotEmpty() }?.let { GatewayMemory(it, localConversation) }
+
     companion object {
         private const val TAG = "ExternalMemoryService"
     }
@@ -39,8 +42,15 @@ class ExternalMemoryService(
         conversationId: String,
         role: String,
         content: String,
+        clientId: String,
+        occurredAt: String,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
+            if (gateway != null) {
+                GatewayDelivery.archive(config, conversationId, clientId, role, content, occurredAt)
+                return@runCatching
+            }
+            check(config.selfHosted) { "请先配对网关，或确认此库为独立自建库" }
             val url = config.supabaseUrl.trimEnd('/')
             val endpoint = URL("$url/rest/v1/${config.tableName}")
 
@@ -88,6 +98,8 @@ class ExternalMemoryService(
         limit: Int = 10,
     ): Result<List<ExternalMemoryMessage>> = withContext(Dispatchers.IO) {
         runCatching {
+            gateway?.let { return@runCatching it.messages("recent", limit) }
+            check(config.selfHosted) { "请先配对网关，或确认此库为独立自建库" }
             val url = config.supabaseUrl.trimEnd('/')
             val query = "assistant_id=eq.${URLEncoder.encode(assistantId, "UTF-8")}&order=created_at.desc&limit=$limit"
             val endpoint = URL("$url/rest/v1/${config.tableName}?$query")
@@ -122,6 +134,8 @@ class ExternalMemoryService(
         limit: Int = 10,
     ): Result<List<ExternalMemoryMessage>> = withContext(Dispatchers.IO) {
         runCatching {
+            gateway?.let { return@runCatching it.messages("search", limit, keyword = keyword) }
+            check(config.selfHosted) { "请先配对网关，或确认此库为独立自建库" }
             val url = config.supabaseUrl.trimEnd('/')
             val encodedKeyword = URLEncoder.encode("%$keyword%", "UTF-8")
             val query = "assistant_id=eq.${URLEncoder.encode(assistantId, "UTF-8")}&content=ilike.$encodedKeyword&order=created_at.desc&limit=$limit"
@@ -167,6 +181,8 @@ class ExternalMemoryService(
         targetDate: String? = null,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
+            check(gateway == null) { "日记由网关后台生成" }
+            check(config.selfHosted) { "请先配对网关，或确认此库为独立自建库" }
             val sdf = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault())
             val createdAt = if (!targetDate.isNullOrBlank()) {
                 "$targetDate 00:00:00"
@@ -270,6 +286,8 @@ class ExternalMemoryService(
         dateStr: String,
     ): Result<List<ExternalMemoryMessage>> = withContext(Dispatchers.IO) {
         runCatching {
+            gateway?.let { return@runCatching it.messages("day", 50, day = dateStr) }
+            check(config.selfHosted) { "请先配对网关，或确认此库为独立自建库" }
             val url = config.supabaseUrl.trimEnd('/')
             val startOfDay = "${dateStr} 00:00:00"
             val endOfDay = "${dateStr} 23:59:59"
@@ -305,6 +323,8 @@ class ExternalMemoryService(
         dateStr: String,
     ): Result<List<ExternalMemorySummary>> = withContext(Dispatchers.IO) {
         runCatching {
+            gateway?.let { return@runCatching it.diaries(dateStr, 50, all = true) }
+            check(config.selfHosted) { "请先配对网关，或确认此库为独立自建库" }
             val url = config.supabaseUrl.trimEnd('/')
             val startOfDay = "${dateStr} 00:00:00"
             val endOfDay = "${dateStr} 23:59:59"
@@ -340,6 +360,8 @@ class ExternalMemoryService(
         limit: Int = 5,
     ): Result<List<ExternalMemorySummary>> = withContext(Dispatchers.IO) {
         runCatching {
+            gateway?.let { return@runCatching it.diaries(null, limit) }
+            check(config.selfHosted) { "请先配对网关，或确认此库为独立自建库" }
             val url = config.supabaseUrl.trimEnd('/')
             val query = "assistant_id=eq.${URLEncoder.encode(assistantId, "UTF-8")}&order=created_at.desc&limit=$limit"
             val endpoint = URL("$url/rest/v1/${config.summariesTableName}?$query")
@@ -372,6 +394,8 @@ class ExternalMemoryService(
         assistantId: String,
     ): Result<List<ExternalMemorySummary>> = withContext(Dispatchers.IO) {
         runCatching {
+            gateway?.let { return@runCatching it.diaries(null, 50, all = true) }
+            check(config.selfHosted) { "请先配对网关，或确认此库为独立自建库" }
             val url = config.supabaseUrl.trimEnd('/')
             val query = "assistant_id=eq.${URLEncoder.encode(assistantId, "UTF-8")}&order=created_at.desc"
             val endpoint = URL("$url/rest/v1/${config.summariesTableName}?$query")
@@ -402,10 +426,13 @@ class ExternalMemoryService(
      */
     suspend fun vectorRecallSummaries(
         queryEmbedding: List<Float>,
+        modelRef: String,
         assistantId: String,
         count: Int = 5,
     ): Result<List<ExternalMemorySummary>> = withContext(Dispatchers.IO) {
         runCatching {
+            gateway?.let { return@runCatching it.recall(modelRef, queryEmbedding, count) }
+            check(config.selfHosted) { "请先配对网关，或确认此库为独立自建库" }
             val allSummaries = queryAllSummaries(assistantId).getOrDefault(emptyList())
                 .filter { it.embedding.isNotEmpty() }
 
