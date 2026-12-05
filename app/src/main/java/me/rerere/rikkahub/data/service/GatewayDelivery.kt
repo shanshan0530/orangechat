@@ -14,7 +14,6 @@ import org.json.JSONObject
 import org.koin.core.context.GlobalContext
 import java.io.FileNotFoundException
 import java.io.IOException
-import java.net.URI
 import java.security.MessageDigest
 import java.time.Instant
 import java.util.concurrent.TimeUnit
@@ -59,6 +58,11 @@ object GatewayDelivery {
     fun report(grant: String, body: JSONObject) =
         enqueue(grant, body.getString("event_id"), JSONObject().put("body", body))
 
+    fun withdraw(grant: String, messageId: String) {
+        if (!PairedGateway.exists(grant) || "archive" !in PairedGateway.scopes(PairedGateway.read(grant))) return
+        enqueue(grant, "withdraw-$messageId", JSONObject().put("withdraw", messageId))
+    }
+
     fun archive(config: ExternalMemory, local: String, id: String, role: String, text: String, time: String) {
         // Look the text up again at delivery. Edits, branch changes and deletions cancel stale writes.
         enqueue(config.gatewayGrant, id, JSONObject().put("memory", config.id.toString())
@@ -69,6 +73,10 @@ object GatewayDelivery {
         MessageDigest.getInstance("SHA-256").digest(text.toByteArray()), android.util.Base64.NO_WRAP)
 
     suspend fun deliver(grant: String, id: String, item: JSONObject): JSONObject? {
+        if (item.has("withdraw")) {
+            return PairedGateway.request(grant, PairedGateway.profile(grant) + "/messages/withdraw",
+                JSONObject().put("client_message_id", item.getString("withdraw")))
+        }
         val settings = GlobalContext.get().get<SettingsStore>().settingsFlowRaw.first()
         if (Instant.now().epochSecond - item.getLong("queued_at") > 7 * 86400L) return null
         if (item.has("body")) {
@@ -77,9 +85,8 @@ object GatewayDelivery {
             val body = item.getJSONObject("body")
             if (body.getString("kind") != "snapshot" && !s.deviceEventTrackingEnabled) return null
             val fields = body.getJSONObject("payload")
-            if ((fields.has("location") && !s.locationAccess) ||
-                ((fields.has("usage") || fields.has("foreground")) && !s.appUsageAccess) ||
-                (fields.has("notifications") && !s.notificationAccess) || (fields.has("health") && !s.gadgetbridgeEnabled)) return null
+            val context = GlobalContext.get().get<Context>()
+            if (fields.keys().asSequence().any { !canReportField(context, s, it) }) return null
             return PairedGateway.request(grant, "/client/v1/device/reports", body)
         }
         val memory = settings.externalMemories.singleOrNull {
@@ -99,7 +106,7 @@ object GatewayDelivery {
             is ProviderSetting.Google -> provider.baseUrl
             is ProviderSetting.Claude -> provider.baseUrl
         }
-        if (URI(address).host.equals(URI(PairedGateway.read(grant).getString("origin")).host, ignoreCase = true)) return null
+        if (sameGatewayOrigin(address, PairedGateway.read(grant).getString("origin"))) return null
         val text = message.parts.filterIsInstance<UIMessagePart.Text>().joinToString("\n") { it.text }
         if (text.isBlank() || hash(text) != item.getString("digest")) return null
         val body = JSONObject().put("conversation_ref", PairedGateway.conversation(grant, local))
@@ -116,7 +123,8 @@ class GatewayDeliveryWorker(context: Context, params: WorkerParameters) : Corout
             val item = PairedGateway.read(grant).getJSONObject("queue").optJSONObject(id) ?: return@withContext Result.success()
             if (item.has("error")) return@withContext Result.failure()
             val receipt = GatewayDelivery.deliver(grant, id, item)
-            if (receipt != null && (receipt.optString("status") != "committed" || receipt.optString("receipt_id").isBlank()))
+            val expectedStatus = if (item.has("withdraw")) "withdrawn" else "committed"
+            if (receipt != null && (receipt.optString("status") != expectedStatus || receipt.optString("receipt_id").isBlank()))
                 return@withContext Result.retry()
             PairedGateway.edit(grant) { it.getJSONObject("queue").remove(id) }
             Result.success()

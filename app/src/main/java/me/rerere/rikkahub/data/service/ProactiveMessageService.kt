@@ -729,7 +729,9 @@ class ProactiveMessageTriggerService : android.app.Service(), KoinComponent {
                                                 conversationId = conversationId.toString(),
                                                 role = "assistant",
                                                 content = replyText,
-                                            )
+                                                clientId = aiMessage.id.toString(),
+                                                occurredAt = aiMessage.createdAt.toInstant(TimeZone.currentSystemDefault()).toString(),
+                                            ).getOrThrow()
                                         }.onFailure {
                                             Log.w(
                                                 ProactiveMessageService.TAG,

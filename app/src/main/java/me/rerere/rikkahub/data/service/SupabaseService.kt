@@ -17,6 +17,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import me.rerere.rikkahub.data.datastore.SystemToolsSetting
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.ai.tools.SystemTools
 import java.net.HttpURLConnection
@@ -122,6 +123,19 @@ suspend fun SupabaseService.insertDeviceEvent(eventType: String): Result<Unit> {
     }.map { }
 }
 
+internal fun canReportField(context: Context, settings: SystemToolsSetting, field: String): Boolean =
+    when (field) {
+        "location" -> settings.locationAccess && SystemTools.hasLocationPermission(context)
+        "usage", "foreground" -> settings.appUsageAccess && SystemTools.hasAppUsagePermission(context)
+        "notifications" -> settings.notificationAccess &&
+            android.provider.Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
+                ?.split(':')?.mapNotNull { android.content.ComponentName.unflattenFromString(it) }
+                ?.contains(android.content.ComponentName(context, RikkaNotificationListenerService::class.java)) == true
+        "health" -> settings.gadgetbridgeEnabled &&
+            me.rerere.rikkahub.data.gadgetbridge.GadgetbridgeReader.dbFileExists(settings.gadgetbridgeDbPath)
+        else -> false
+    }
+
 suspend fun SupabaseService.collectAndUpload(context: Context): Result<Unit> {
     return runCatching {
         val settingsStore = org.koin.core.context.GlobalContext.get().get<SettingsStore>()
@@ -130,12 +144,12 @@ suspend fun SupabaseService.collectAndUpload(context: Context): Result<Unit> {
         val timestamp = java.time.Instant.now().toString()
 
         check(settings.systemToolsSetting.supabaseEnabled && settings.systemToolsSetting.deviceGrant == grant)
-        val allowed = scopes
+        val allowed = scopes.filter { canReportField(context, settings.systemToolsSetting, it) }.toSet()
 
         // Collect location
         var locationData: SupabaseLocationData? = null
         try {
-            if ("location" in allowed && settings.systemToolsSetting.locationAccess) {
+            if ("location" in allowed) {
                 val amapApiKey = settings.systemToolsSetting.amapApiKey
                 if (amapApiKey.isNotBlank()) {
                     // 有高德API Key，获取完整地址信息
@@ -183,7 +197,7 @@ suspend fun SupabaseService.collectAndUpload(context: Context): Result<Unit> {
         // Collect app usage
         var appUsageData = emptyList<SupabaseAppUsageData>()
         try {
-            if ("usage" in allowed && settings.systemToolsSetting.appUsageAccess && SystemTools.hasAppUsagePermission(context)) {
+            if ("usage" in allowed) {
                 val appUsageService = AppUsageService(context)
                 val usageResult = appUsageService.getTodayUsageStats()
                 if (usageResult.isSuccess) {
@@ -204,7 +218,7 @@ suspend fun SupabaseService.collectAndUpload(context: Context): Result<Unit> {
         // Collect notifications
         var notificationData = emptyList<SupabaseNotificationData>()
         try {
-            if ("notifications" in allowed && settings.systemToolsSetting.notificationAccess) {
+            if ("notifications" in allowed) {
                 val recentNotifications = RikkaNotificationListenerService.recentNotifications.value
                 notificationData = recentNotifications.take(20).map { notif ->
                     SupabaseNotificationData(
@@ -224,7 +238,7 @@ suspend fun SupabaseService.collectAndUpload(context: Context): Result<Unit> {
         // Collect foreground app
         var foregroundApp = ""
         try {
-            if ("foreground" in allowed && settings.systemToolsSetting.appUsageAccess && SystemTools.hasAppUsagePermission(context)) {
+            if ("foreground" in allowed) {
                 val appUsageService = AppUsageService(context)
                 val result = appUsageService.getForegroundApp()
                 if (result.isSuccess) {
@@ -238,7 +252,7 @@ suspend fun SupabaseService.collectAndUpload(context: Context): Result<Unit> {
         // Collect health data (Gadgetbridge)
         var healthData: SupabaseHealthData? = null
         try {
-            if ("health" in allowed && settings.systemToolsSetting.gadgetbridgeEnabled) {
+            if ("health" in allowed) {
                 val gbPath = settings.systemToolsSetting.gadgetbridgeDbPath
                 if (me.rerere.rikkahub.data.gadgetbridge.GadgetbridgeReader.dbFileExists(gbPath)) {
                     val dailySummaries = me.rerere.rikkahub.data.gadgetbridge.GadgetbridgeReader

@@ -43,6 +43,7 @@ import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -52,6 +53,7 @@ import me.rerere.ai.core.ReasoningLevel
 import me.rerere.ai.core.Tool
 import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.ModelAbility
+import me.rerere.rikkahub.data.service.GatewayDelivery
 import me.rerere.rikkahub.data.service.MemoryBankService
 import me.rerere.ai.provider.ProviderManager
 import me.rerere.ai.provider.TextGenerationParams
@@ -1742,6 +1744,12 @@ addAll(localTools.getTools(assistant.localTools, me.rerere.rikkahub.data.ai.tool
             return
         }
 
+        val settings = settingsStore.settingsFlowRaw.first()
+        val memoryIds = settings.getAssistantById(currentConversation.assistantId)?.externalMemoryIds.orEmpty()
+        withContext(Dispatchers.IO) {
+            settings.externalMemories.filter { it.id in memoryIds && it.gatewayGrant.isNotEmpty() }
+                .forEach { GatewayDelivery.withdraw(it.gatewayGrant, messageId.toString()) }
+        }
         saveConversation(conversationId, updatedConversation)
     }
 
